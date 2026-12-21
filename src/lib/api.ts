@@ -44,20 +44,34 @@ export async function apiRequest<T>(
 
   const text = await response.text();
   let data: unknown = null;
+  let parsedJson = false;
   if (text) {
     try {
       data = JSON.parse(text);
+      parsedJson = true;
     } catch {
-      data = {error: 'รูปแบบข้อมูลจากเซิร์ฟเวอร์ไม่ถูกต้อง'};
+      data = null;
     }
   }
 
   if (!response.ok) {
-    const message =
-      typeof data === 'object' && data !== null && 'error' in data && typeof (data as {error: unknown}).error === 'string'
+    const parsedError =
+      parsedJson &&
+      typeof data === 'object' &&
+      data !== null &&
+      'error' in data &&
+      typeof (data as {error: unknown}).error === 'string'
         ? (data as {error: string}).error
-        : `เกิดข้อผิดพลาด (${response.status})`;
+        : null;
+    const message =
+      response.status === 404 && !parsedError
+        ? 'ไม่พบระบบหลังบ้าน (/api) บนโดเมนนี้ กรุณาใช้งานผ่านลิงก์แอปที่มีเซิร์ฟเวอร์ Node.js รองรับ'
+        : parsedError ?? (!parsedJson && text ? 'รูปแบบข้อมูลจากเซิร์ฟเวอร์ไม่ถูกต้อง' : `เกิดข้อผิดพลาด (${response.status})`);
     throw new ApiError(message, response.status);
+  }
+
+  if (!parsedJson && text) {
+    throw new ApiError('รูปแบบข้อมูลจากเซิร์ฟเวอร์ไม่ถูกต้อง', response.status);
   }
 
   return data as T;

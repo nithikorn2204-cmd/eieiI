@@ -12,6 +12,22 @@
     scroll-behavior: smooth;
   }
 
+  .dark-portal {
+    color-scheme: dark;
+  }
+
+  .dark-portal input:-webkit-autofill,
+  .dark-portal input:-webkit-autofill:hover,
+  .dark-portal input:-webkit-autofill:focus,
+  .dark-portal textarea:-webkit-autofill,
+  .dark-portal select:-webkit-autofill {
+    -webkit-text-fill-color: #f8fafc;
+    -webkit-box-shadow: 0 0 0 1000px #0f172a inset;
+    box-shadow: 0 0 0 1000px #0f172a inset;
+    caret-color: #f8fafc;
+    transition: background-color 5000s ease-in-out 0s;
+  }
+
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
   }
