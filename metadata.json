@@ -1,0 +1,6 @@
+{
+  "name": "eieicomputer",
+  "description": "บริการรับซ่อมคอมพิวเตอร์ โน้ตบุ๊ก และอุปกรณ์ครบวงจร แจ้งซ่อมออนไลน์ ติดตามสถานะ ตรวจสอบค่าบริการ และชำระเงินได้สะดวก",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

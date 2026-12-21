@@ -1,11 +1,32 @@
-<div align="center">
+# eiei computer — ระบบรับซ่อมคอมพิวเตอร์
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+ระบบรับซ่อมคอมพิวเตอร์แบบแยก 3 หน้าเว็บอิสระ เชื่อมต่อข้อมูลเดียวกันผ่านฐานข้อมูล `eiei`
 
-  <h1>Built with AI Studio</h2>
+## หน้าเว็บแยกตามบทบาท
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+| หน้าเว็บ | เส้นทาง URL | หน้าที่หลัก |
+| :--- | :--- | :--- |
+| หน้าลูกค้า (หน้าแรก) | `/` (`index.html`) | สมัครสมาชิก เข้าสู่ระบบ ดูอัตราค่าบริการ แจ้งซ่อม ติดตามสถานะ และชำระเงิน (โอนผ่านธนาคาร / เก็บเงินปลายทาง) |
+| พอร์ทัลช่างซ่อม | `/technician.html` หรือ `/technician` | เข้าสู่ระบบช่าง รับงานซ่อม อัปเดตสถานะการทำงาน เพิ่มค่าอะไหล่ และแจ้ง/แก้ไขข้อมูลที่อยู่ |
+| ศูนย์ควบคุมแอดมิน | `/admin.html` หรือ `/admin` | ดูข้อมูลระบบทั้งหมด อนุมัติสลิปโอนเงิน จัดการสมาชิก/ช่าง/ค่าบริการ ดูแลความปลอดภัย และจัดการฐานข้อมูล `eiei` |
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## การรันในเครื่อง
 
-</div>
+```bash
+npm install
+npm run dev
+```
+
+เซิร์ฟเวอร์จะทำงานที่ `http://localhost:3000`
+
+## การตั้งค่าฐานข้อมูล Firebase (`eiei`)
+
+1. คัดลอกไฟล์ `.env.example` เป็น `.env`
+2. กรอกค่า `VITE_FIREBASE_*` จาก Firebase Console และกำหนด `VITE_FIREBASE_DATABASE_ID="eiei"`
+3. ในกรณีที่ยังไม่ได้กรอกค่า Firebase ระบบจะบันทึกข้อมูลอัตโนมัติในไฟล์ `.data/eiei-db.json` ที่จำลองโครงสร้างคอลเลกชันแบบเดียวกับ Firestore (`users`, `repairs`, `payments`, `services`, `settings`, `auditLogs`)
+
+## การเผยแพร่ขึ้น GitHub
+
+1. สร้าง Repository บน GitHub และอัปโหลดซอร์สโค้ด (ไฟล์ `.env` และ `.data/` ถูกตั้งค่าให้อยู่ใน `.gitignore` แล้ว)
+2. รัน `npm run build` เพื่อสร้างไฟล์แยก 3 หน้าในโฟลเดอร์ `dist/` (`index.html`, `technician.html`, `admin.html`)
+3. สำหรับระบบหลังบ้านเต็มรูปแบบ ให้ Deploy บนแพลตฟอร์มที่รองรับ Node.js (เช่น Cloud Run, Render, Railway) และตั้งค่า Environment Variables ตาม `.env.example`
