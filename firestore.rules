@@ -1,0 +1,426 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------- GLOBAL PRIMITIVES ----------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCode(code) {
+      return code is string && code.size() >= 3 && code.size() <= 32 && code.matches('^[A-Z0-9_\\-]+$');
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.size() >= 3 && email.size() <= 160 && email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'nithikorn2204@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isTechnician() {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/technicians/$(request.auth.uid));
+    }
+
+    // ---------------- VALIDATION BLUEPRINTS ----------------
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt']) &&
+        isValidId(data.uid) &&
+        isValidEmail(data.email) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTechnicianRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'fullName', 'specialty', 'availability', 'active', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isValidEmail(data.email) &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        isOptionalString(data, 'specialty', 200) &&
+        (!('availability' in data) || data.availability in ['available', 'busy', 'offline']) &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'username', 'email', 'fullName', 'phone', 'address', 'role', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'username', 'email', 'fullName', 'phone', 'address', 'role', 'active', 'specialty', 'availability', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 80 &&
+        isValidEmail(data.email) &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        data.phone is string && data.phone.size() <= 32 &&
+        data.address is string && data.address.size() <= 500 &&
+        data.role in ['member', 'technician', 'admin'] &&
+        data.active is bool &&
+        isOptionalString(data, 'specialty', 200) &&
+        (!('availability' in data) || data.availability in ['available', 'busy', 'offline']) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRepairTicket(data) {
+      return data.keys().hasAll([
+          'ticketCode', 'memberId', 'memberName', 'memberEmail', 'memberPhone',
+          'address', 'deliveryMode', 'deviceType', 'deviceBrandModel',
+          'selectedServices', 'issueDescription', 'status', 'statusNote',
+          'extraCharges', 'baseTotal', 'totalAmount', 'paymentStatus',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ticketCode', 'memberId', 'memberName', 'memberEmail', 'memberPhone',
+          'address', 'deliveryMode', 'deviceType', 'deviceBrandModel',
+          'selectedServices', 'issueDescription', 'status', 'statusNote',
+          'technicianId', 'technicianName', 'extraCharges', 'baseTotal',
+          'totalAmount', 'paymentStatus', 'paymentMethod', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidCode(data.ticketCode) &&
+        isValidId(data.memberId) &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 120 &&
+        isValidEmail(data.memberEmail) &&
+        data.memberPhone is string && data.memberPhone.size() <= 32 &&
+        data.address is string && data.address.size() <= 500 &&
+        data.deliveryMode in ['dropoff', 'pickup'] &&
+        data.deviceType is string && data.deviceType.size() >= 1 && data.deviceType.size() <= 80 &&
+        data.deviceBrandModel is string && data.deviceBrandModel.size() >= 1 && data.deviceBrandModel.size() <= 160 &&
+        data.selectedServices is list && data.selectedServices.size() <= 20 &&
+        (data.selectedServices.size() == 0 || data.selectedServices[0] is map) &&
+        data.issueDescription is string && data.issueDescription.size() >= 1 && data.issueDescription.size() <= 1500 &&
+        data.status in ['pending', 'diagnosing', 'repairing', 'completed', 'delivered', 'cancelled'] &&
+        data.statusNote is string && data.statusNote.size() <= 1000 &&
+        isOptionalString(data, 'technicianId', 128) &&
+        isOptionalString(data, 'technicianName', 120) &&
+        data.extraCharges is list && data.extraCharges.size() <= 20 &&
+        (data.extraCharges.size() == 0 || data.extraCharges[0] is map) &&
+        data.baseTotal is number && data.baseTotal >= 0 && data.baseTotal <= 1000000 &&
+        data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 1000000 &&
+        data.paymentStatus in ['unpaid', 'cod_pending', 'verifying', 'paid', 'rejected'] &&
+        (!('paymentMethod' in data) || data.paymentMethod == null || data.paymentMethod in ['cod', 'bank_transfer']) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentRecord(data) {
+      return data.keys().hasAll([
+          'repairId', 'ticketCode', 'memberId', 'memberName',
+          'method', 'amount', 'status', 'hasSlip', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'repairId', 'ticketCode', 'memberId', 'memberName',
+          'method', 'amount', 'status', 'transferDate', 'transferRef',
+          'codAddress', 'codPhone', 'hasSlip', 'reviewedBy', 'reviewNote',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.repairId) &&
+        isValidCode(data.ticketCode) &&
+        isValidId(data.memberId) &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 120 &&
+        data.method in ['cod', 'bank_transfer'] &&
+        data.amount is number && data.amount >= 0 && data.amount <= 1000000 &&
+        data.status in ['unpaid', 'cod_pending', 'verifying', 'paid', 'rejected'] &&
+        isOptionalString(data, 'transferDate', 64) &&
+        isOptionalString(data, 'transferRef', 120) &&
+        isOptionalString(data, 'codAddress', 500) &&
+        isOptionalString(data, 'codPhone', 32) &&
+        data.hasSlip is bool &&
+        isOptionalString(data, 'reviewedBy', 120) &&
+        isOptionalString(data, 'reviewNote', 500) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidServiceItem(data) {
+      return data.keys().hasAll(['name', 'category', 'description', 'price', 'estimatedTime', 'active', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'category', 'description', 'price', 'estimatedTime', 'active', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.category in ['software', 'hardware', 'laptop', 'maintenance'] &&
+        data.description is string && data.description.size() <= 800 &&
+        data.price is number && data.price >= 0 && data.price <= 500000 &&
+        data.estimatedTime is string && data.estimatedTime.size() <= 100 &&
+        data.active is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPublicConfig(data) {
+      return data.keys().hasAll([
+          'databaseName', 'siteName', 'contactPhone', 'contactEmail',
+          'shopAddress', 'openingHours', 'bankName', 'accountName',
+          'accountNumber', 'promptPayId', 'branch', 'registrationOpen',
+          'maintenanceMode', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'databaseName', 'siteName', 'contactPhone', 'contactEmail',
+          'shopAddress', 'openingHours', 'bankName', 'accountName',
+          'accountNumber', 'promptPayId', 'branch', 'registrationOpen',
+          'maintenanceMode', 'githubRepoUrl', 'githubPagesUrl', 'updatedAt'
+        ]) &&
+        data.databaseName is string && data.databaseName.size() >= 1 && data.databaseName.size() <= 64 &&
+        data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 120 &&
+        data.contactPhone is string && data.contactPhone.size() <= 40 &&
+        data.contactEmail is string && data.contactEmail.size() <= 160 &&
+        data.shopAddress is string && data.shopAddress.size() <= 500 &&
+        data.openingHours is string && data.openingHours.size() <= 160 &&
+        data.bankName is string && data.bankName.size() <= 120 &&
+        data.accountName is string && data.accountName.size() <= 160 &&
+        data.accountNumber is string && data.accountNumber.size() <= 64 &&
+        data.promptPayId is string && data.promptPayId.size() <= 64 &&
+        data.branch is string && data.branch.size() <= 160 &&
+        data.registrationOpen is bool &&
+        data.maintenanceMode is bool &&
+        isOptionalString(data, 'githubRepoUrl', 300) &&
+        isOptionalString(data, 'githubPagesUrl', 300) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['severity', 'actor', 'role', 'action', 'detail', 'createdAt']) &&
+        data.keys().hasOnly(['severity', 'actor', 'role', 'action', 'detail', 'createdAt']) &&
+        data.severity in ['info', 'warning', 'critical'] &&
+        data.actor is string && data.actor.size() >= 1 && data.actor.size() <= 120 &&
+        data.role in ['member', 'technician', 'admin', 'system', 'anonymous'] &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+        data.detail is string && data.detail.size() >= 1 && data.detail.size() <= 600 &&
+        data.createdAt is timestamp;
+    }
+
+    function isTerminalRepairStatus(status) {
+      return status in ['delivered', 'cancelled'];
+    }
+
+    // ---------------- COLLECTIONS ----------------
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isAdmin() && isValidAdminRecord(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(userId) && isAdmin() && isValidAdminRecord(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName']);
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /technicians/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isAdmin() && isValidTechnicianRecord(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isValidTechnicianRecord(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(userId) && isTechnician() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'specialty', 'availability', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(userId) && isValidUserProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(userId) && incoming().role == 'member' && incoming().active == true)
+        );
+      allow update: if isVerified() && isValidId(userId) && isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().active == existing().active &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'phone', 'address', 'specialty', 'availability', 'updatedAt'
+            ]))
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /repairs/{repairId} {
+      allow get: if isValidId(repairId) && isSignedIn() && (
+        existing().memberId == request.auth.uid || isTechnician() || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.memberId == request.auth.uid || isTechnician() || isAdmin()
+      );
+      allow create: if isVerified() && isValidId(repairId) && isValidRepairTicket(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (incoming().memberId == request.auth.uid &&
+            incoming().status == 'pending' &&
+            incoming().paymentStatus == 'unpaid' &&
+            (!('technicianId' in incoming()) || incoming().technicianId == null || incoming().technicianId == ''))
+        );
+      allow update: if isVerified() && isValidId(repairId) && isValidRepairTicket(incoming()) &&
+        incoming().memberId == existing().memberId &&
+        incoming().ticketCode == existing().ticketCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (!isTerminalRepairStatus(existing().status) && (
+            // Member action: edit contact/address while pending or cancel own pending repair
+            (existing().memberId == request.auth.uid && existing().status == 'pending' && (
+              (incoming().status == existing().status &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['memberPhone', 'address', 'deliveryMode', 'updatedAt'])) ||
+              (incoming().status == 'cancelled' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'statusNote', 'updatedAt']))
+            )) ||
+            // Member action: submit payment choice reference on own unpaid/rejected repair
+            (existing().memberId == request.auth.uid &&
+              existing().paymentStatus in ['unpaid', 'rejected'] &&
+              incoming().paymentStatus in ['cod_pending', 'verifying'] &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'paymentMethod', 'updatedAt'])) ||
+            // Technician action: claim unassigned repair
+            (isTechnician() &&
+              (!('technicianId' in existing()) || existing().technicianId == null || existing().technicianId == '') &&
+              incoming().technicianId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['technicianId', 'technicianName', 'status', 'statusNote', 'updatedAt'])) ||
+            // Technician action: update assigned repair progress and charges
+            (isTechnician() &&
+              existing().technicianId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'statusNote', 'extraCharges', 'totalAmount', 'updatedAt'])) ||
+            // Technician action: confirm COD payment on assigned repair
+            (isTechnician() &&
+              existing().technicianId == request.auth.uid &&
+              existing().paymentMethod == 'cod' &&
+              existing().paymentStatus == 'cod_pending' &&
+              incoming().paymentStatus == 'paid' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'updatedAt']))
+          ))
+        );
+      allow delete: if isValidId(repairId) && isAdmin();
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isSignedIn() && (
+        existing().memberId == request.auth.uid || isTechnician() || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.memberId == request.auth.uid || isTechnician() || isAdmin()
+      );
+      allow create: if isVerified() && isValidId(paymentId) && isValidPaymentRecord(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/repairs/$(incoming().repairId)) && (
+          isAdmin() ||
+          (incoming().memberId == request.auth.uid &&
+            get(/databases/$(database)/documents/repairs/$(incoming().repairId)).data.memberId == request.auth.uid &&
+            incoming().status in ['cod_pending', 'verifying'])
+        );
+      allow update: if isVerified() && isValidId(paymentId) && isValidPaymentRecord(incoming()) &&
+        incoming().repairId == existing().repairId &&
+        incoming().ticketCode == existing().ticketCode &&
+        incoming().memberId == existing().memberId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isTechnician() &&
+            existing().method == 'cod' &&
+            existing().status == 'cod_pending' &&
+            incoming().status == 'paid' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewNote', 'updatedAt']))
+        );
+      allow delete: if isValidId(paymentId) && isAdmin();
+    }
+
+    match /services/{serviceId} {
+      allow get: if isValidId(serviceId);
+      allow list: if true;
+      allow create: if isValidId(serviceId) && isAdmin() && isValidServiceItem(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(serviceId) && isAdmin() && isValidServiceItem(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'category', 'description', 'price', 'estimatedTime', 'active', 'updatedAt'
+        ]);
+      allow delete: if isValidId(serviceId) && isAdmin();
+    }
+
+    match /settings/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if false;
+      allow create: if isValidId(configId) && isAdmin() && isValidPublicConfig(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(configId) && isAdmin() && isValidPublicConfig(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'databaseName', 'siteName', 'contactPhone', 'contactEmail',
+          'shopAddress', 'openingHours', 'bankName', 'accountName',
+          'accountNumber', 'promptPayId', 'branch', 'registrationOpen',
+          'maintenanceMode', 'githubRepoUrl', 'githubPagesUrl', 'updatedAt'
+        ]);
+      allow delete: if isValidId(configId) && isAdmin();
+    }
+
+    match /publicConfig/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if false;
+      allow create: if isValidId(configId) && isAdmin() && isValidPublicConfig(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(configId) && isAdmin() && isValidPublicConfig(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'databaseName', 'siteName', 'contactPhone', 'contactEmail',
+          'shopAddress', 'openingHours', 'bankName', 'accountName',
+          'accountNumber', 'promptPayId', 'branch', 'registrationOpen',
+          'maintenanceMode', 'githubRepoUrl', 'githubPagesUrl', 'updatedAt'
+        ]);
+      allow delete: if isValidId(configId) && isAdmin();
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() && isValidAuditLog(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

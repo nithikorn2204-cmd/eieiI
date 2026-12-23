@@ -1,19 +1,21 @@
 import {ArrowRight, Check, Menu, Search, X} from 'lucide-react';
-import {type FormEvent, useCallback, useEffect, useMemo, useState} from 'react';
+import {type FormEvent, useEffect, useMemo, useState} from 'react';
 import {AuthModal} from './components/AuthModal.tsx';
+import {useFirebase} from './components/FirebaseProvider.tsx';
 import {PaymentModal} from './components/PaymentModal.tsx';
 import {RepairStatusStepper} from './components/RepairStatusStepper.tsx';
 import {ResilientImage} from './components/ResilientImage.tsx';
+import {formatDateTime, formatThb} from './lib/api.ts';
 import {
-  ApiError,
-  apiRequest,
-  broadcastSync,
-  formatDateTime,
-  formatThb,
-  setAuthToken,
-  subscribeServerEvents,
-  subscribeSync,
-} from './lib/api.ts';
+  createRepairTicket,
+  ensureUserProfile,
+  settingsToPublicConfig,
+  subscribeMemberRepairs,
+  subscribePublicServices,
+  subscribeSettings,
+  updateMemberRepairContact,
+  updateOwnUserProfile,
+} from './lib/firestoreStore.ts';
 import {
   CUSTOMER_STATUS_LABELS,
   CUSTOMER_STATUS_TEXT_COLOR,
@@ -32,12 +34,12 @@ const IMG_UPGRADE = '/src/assets/images/service_pc_upgrade_1797822360029.jpg';
 const DEFAULT_CONFIG: PublicConfig = {
   siteName: 'eiei computer',
   contactPhone: '02-115-8890',
-  contactEmail: 'support@corefix-service.th',
+  contactEmail: 'support@eieicomputer.th',
   shopAddress: '128 อาคารไอทีเซ็นเตอร์ ชั้น 2 ถนนรัชดาภิเษก เขตดินแดง กรุงเทพมหานคร 10400',
   openingHours: 'เปิดบริการทุกวัน 09:30 – 20:00 น.',
   bankAccount: {
     bankName: 'ธนาคารกสิกรไทย (KBank)',
-    accountName: 'บริษัท คอร์ฟิกซ์ เซอร์วิส จำกัด',
+    accountName: 'ร้าน eiei computer',
     accountNumber: '142-8-90531-7',
     promptPayId: '0105568091234',
     branch: 'สาขารัชดาภิเษก',
@@ -61,6 +63,7 @@ interface PublicTrackResult {
 }
 
 export default function App() {
+  const {user: fbUser, authReady, signOutGoogle} = useFirebase();
   const [config, setConfig] = useState<PublicConfig>(DEFAULT_CONFIG);
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [loadingServices, setLoadingServices] = useState(true);
@@ -109,121 +112,77 @@ export default function App() {
   const [profMsg, setProfMsg] = useState('');
   const [liveNotice, setLiveNotice] = useState<string | null>(null);
 
-  const loadPublicData = useCallback(async () => {
-    try {
-      const [cfg, srv] = await Promise.all([
-        apiRequest<PublicConfig>('/api/public/config'),
-        apiRequest<ServiceItem[]>('/api/services'),
-      ]);
-      setConfig(cfg);
-      setServices(srv);
-    } catch {
-      // Keep defaults on transient error
-    } finally {
-      setLoadingServices(false);
-    }
+  // Real-time public catalog & shop settings directly from Firestore (eieil)
+  useEffect(() => {
+    const unsubSettings = subscribeSettings((s) => {
+      setConfig(settingsToPublicConfig(s));
+    });
+    const unsubServices = subscribePublicServices(
+      (items) => {
+        setServices(items.filter((i) => i.active));
+        setLoadingServices(false);
+      },
+      () => {
+        setLoadingServices(false);
+      },
+    );
+    return () => {
+      unsubSettings();
+      unsubServices();
+    };
   }, []);
 
-  const loadMemberTickets = useCallback(async () => {
-    setLoadingTickets(true);
-    try {
-      const list = await apiRequest<RepairTicket[]>('/api/member/repairs');
-      setTickets(list);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        setAuthToken(null);
-        setUser(null);
-        setTickets([]);
-      }
-    } finally {
-      setLoadingTickets(false);
+  // Restore member profile automatically when Firebase Auth state is ready
+  useEffect(() => {
+    if (!authReady) return;
+    if (!fbUser) {
+      setUser(null);
+      setTickets([]);
+      return;
     }
-  }, []);
+    let cancelled = false;
+    void ensureUserProfile(fbUser)
+      .then((profile) => {
+        if (!cancelled) {
+          setUser(profile);
+        }
+      })
+      .catch(() => {
+        // Structured error logged in helper
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, fbUser]);
 
+  // Real-time member repair tickets directly from Firestore (eieil)
   useEffect(() => {
-    void loadPublicData();
-  }, [loadPublicData]);
-
-  useEffect(() => {
-    if (!user) return;
-    setRepairAddress(user.address);
-    setRepairPhone(user.phone);
+    if (!user || !fbUser) return;
+    setRepairAddress((prev) => prev || user.address);
+    setRepairPhone((prev) => prev || user.phone);
     setProfName(user.fullName);
     setProfPhone(user.phone);
     setProfAddress(user.address);
-    void loadMemberTickets();
-  }, [user, loadMemberTickets]);
 
-  useEffect(() => {
-    const unsubscribe = subscribeSync(() => {
-      void loadPublicData();
-      if (user) void loadMemberTickets();
-    });
-    const onFocus = () => {
-      void loadPublicData();
-      if (user) void loadMemberTickets();
-    };
-    window.addEventListener('focus', onFocus);
-    return () => {
-      unsubscribe();
-      window.removeEventListener('focus', onFocus);
-    };
-  }, [loadPublicData, loadMemberTickets, user]);
-
-  useEffect(() => {
-    if (!user) return;
+    setLoadingTickets(true);
+    let initialized = false;
     let noticeTimer: number | undefined;
-    const showNotice = (message: string) => {
-      setLiveNotice(message);
-      if (noticeTimer) window.clearTimeout(noticeTimer);
-      noticeTimer = window.setTimeout(() => setLiveNotice(null), 6000);
-    };
-
-    const unsubscribe = subscribeServerEvents(
-      (event) => {
-        if (event.type === 'connected') return;
-        if (event.type === 'service:updated' || event.type === 'settings:updated') {
-          void loadPublicData();
-          return;
-        }
-        if (
-          event.type === 'repair:created' ||
-          event.type === 'repair:updated' ||
-          event.type === 'repair:deleted' ||
-          event.type === 'payment:created' ||
-          event.type === 'payment:updated'
-        ) {
-          void loadMemberTickets();
-          if (event.source && event.source !== 'member') {
-            if (event.type === 'repair:updated') {
-              showNotice(
-                event.ticketCode
-                  ? `อัปเดตสถานะรายการซ่อม ${event.ticketCode} แล้ว`
-                  : 'อัปเดตสถานะรายการซ่อมของคุณแล้ว',
-              );
-            } else if (event.type === 'payment:updated') {
-              showNotice(
-                event.ticketCode
-                  ? `อัปเดตสถานะการชำระเงิน ${event.ticketCode} แล้ว`
-                  : 'อัปเดตสถานะการชำระเงินของคุณแล้ว',
-              );
-            } else if (event.type === 'repair:deleted') {
-              showNotice('รายการแจ้งซ่อมของคุณมีการเปลี่ยนแปลงจากศูนย์บริการ');
-            }
-          }
-        }
-      },
-      () => {
-        void loadPublicData();
-        void loadMemberTickets();
-      },
-    );
+    const unsub = subscribeMemberRepairs(fbUser.uid, (list) => {
+      setTickets(list);
+      setLoadingTickets(false);
+      if (initialized) {
+        setLiveNotice('อัปเดตสถานะรายการซ่อมของคุณแบบเรียลไทม์แล้ว');
+        if (noticeTimer) window.clearTimeout(noticeTimer);
+        noticeTimer = window.setTimeout(() => setLiveNotice(null), 5000);
+      }
+      initialized = true;
+    });
 
     return () => {
-      unsubscribe();
+      unsub();
       if (noticeTimer) window.clearTimeout(noticeTimer);
     };
-  }, [user, loadPublicData, loadMemberTickets]);
+  }, [user, fbUser]);
 
   const filteredServices = useMemo(() => {
     if (categoryFilter === 'all') return services;
@@ -251,7 +210,7 @@ export default function App() {
 
   async function handleRepairSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!user) {
+    if (!user || !fbUser) {
       setAuthModalMode('login');
       return;
     }
@@ -259,30 +218,32 @@ export default function App() {
     setRepairSuccessCode('');
     setRepairSubmitting(true);
     try {
-      const created = await apiRequest<RepairTicket>('/api/member/repairs', {
-        method: 'POST',
-        body: {
-          deviceType,
-          deviceBrandModel,
-          serviceIds: selectedServiceIds,
-          issueDescription,
-          deliveryMode,
-          address: repairAddress,
-          phone: repairPhone,
-          saveAddress,
-        },
+      const selectedServices = services
+        .filter((s) => selectedServiceIds.includes(s.id))
+        .map((s) => ({serviceId: s.id, name: s.name, price: s.price}));
+      const created = await createRepairTicket({
+        member: {...user, id: fbUser.uid},
+        deviceType,
+        deviceBrandModel,
+        selectedServices,
+        issueDescription,
+        deliveryMode,
+        address: repairAddress,
+        phone: repairPhone,
       });
-      setTickets((prev) => [created, ...prev]);
       if (saveAddress) {
-        setUser((prev) => (prev ? {...prev, address: repairAddress, phone: repairPhone} : prev));
+        const updatedUser = await updateOwnUserProfile(fbUser.uid, {
+          phone: repairPhone,
+          address: repairAddress,
+        });
+        setUser(updatedUser);
       }
       setDeviceBrandModel('');
       setIssueDescription('');
       setSelectedServiceIds([]);
       setRepairSuccessCode(created.ticketCode);
-      broadcastSync('repairs');
     } catch (err) {
-      setRepairError(err instanceof ApiError ? err.message : 'ไม่สามารถส่งคำขอแจ้งซ่อมได้');
+      setRepairError(err instanceof Error ? 'ไม่สามารถส่งคำขอแจ้งซ่อมได้ กรุณาลองอีกครั้ง' : 'เกิดข้อผิดพลาด');
     } finally {
       setRepairSubmitting(false);
     }
@@ -292,15 +253,36 @@ export default function App() {
     e.preventDefault();
     setTrackError('');
     setTrackResult(null);
+    if (!user) {
+      setTrackError('กรุณาเข้าสู่ระบบด้วยบัญชี Google เพื่อตรวจสอบสถานะรายการซ่อมของคุณอย่างปลอดภัย');
+      return;
+    }
     setTrackLoading(true);
     try {
-      const data = await apiRequest<PublicTrackResult>('/api/repairs/track', {
-        method: 'POST',
-        body: {ticketCode: trackCode, phoneLast4: trackPhone4},
-      });
-      setTrackResult(data);
-    } catch (err) {
-      setTrackError(err instanceof ApiError ? err.message : 'ไม่พบข้อมูลรายการซ่อม');
+      const normalizedCode = trackCode.trim().toUpperCase();
+      const phone4 = trackPhone4.trim().replace(/\D/g, '').slice(-4);
+      const match = tickets.find(
+        (t) =>
+          t.ticketCode.toUpperCase() === normalizedCode &&
+          (!phone4 || t.memberPhone.replace(/\D/g, '').endsWith(phone4)),
+      );
+      if (!match) {
+        setTrackError('ไม่พบรายการซ่อมที่ตรงกับรหัสและเบอร์โทรศัพท์ในบัญชีของคุณ');
+      } else {
+        setTrackResult({
+          ticketCode: match.ticketCode,
+          deviceType: match.deviceType,
+          deviceBrandModel: match.deviceBrandModel,
+          status: match.status,
+          statusNote: match.statusNote,
+          paymentStatus: match.paymentStatus,
+          totalAmount: match.totalAmount,
+          deliveryMode: match.deliveryMode,
+          createdAt: match.createdAt,
+          updatedAt: match.updatedAt,
+          selectedServices: match.selectedServices,
+        });
+      }
     } finally {
       setTrackLoading(false);
     }
@@ -309,15 +291,15 @@ export default function App() {
   async function handleSaveTicketAddress(ticketId: string) {
     setSavingTicketAddress(true);
     try {
-      const updated = await apiRequest<RepairTicket>(`/api/member/repairs/${ticketId}/address`, {
-        method: 'PATCH',
-        body: {address: editAddressText, phone: editPhoneText},
+      const target = tickets.find((t) => t.id === ticketId);
+      await updateMemberRepairContact(ticketId, {
+        address: editAddressText,
+        memberPhone: editPhoneText,
+        deliveryMode: target?.deliveryMode ?? 'dropoff',
       });
-      setTickets((prev) => prev.map((t) => (t.id === ticketId ? updated : t)));
       setEditingAddressId(null);
-      broadcastSync('repairs');
     } catch {
-      // Keep edit open if server rejects
+      // Keep edit open if Firestore rejects
     } finally {
       setSavingTicketAddress(false);
     }
@@ -325,29 +307,26 @@ export default function App() {
 
   async function handleSaveProfile(e: FormEvent) {
     e.preventDefault();
+    if (!fbUser) return;
     setProfSaving(true);
     setProfMsg('');
     try {
-      const res = await apiRequest<{user: PublicUser}>('/api/profile', {
-        method: 'PATCH',
-        body: {fullName: profName, phone: profPhone, address: profAddress},
+      const updated = await updateOwnUserProfile(fbUser.uid, {
+        fullName: profName,
+        phone: profPhone,
+        address: profAddress,
       });
-      setUser(res.user);
+      setUser(updated);
       setProfMsg('บันทึกข้อมูลเรียบร้อยแล้ว');
-    } catch (err) {
-      setProfMsg(err instanceof ApiError ? err.message : 'ไม่สามารถบันทึกข้อมูลได้');
+    } catch {
+      setProfMsg('ไม่สามารถบันทึกข้อมูลได้');
     } finally {
       setProfSaving(false);
     }
   }
 
   async function handleLogout() {
-    try {
-      await apiRequest('/api/auth/logout', {method: 'POST'});
-    } catch {
-      // Ignore logout network errors
-    }
-    setAuthToken(null);
+    await signOutGoogle();
     setUser(null);
     setTickets([]);
     setProfileOpen(false);
@@ -996,13 +975,9 @@ export default function App() {
                   <h3 className="text-base font-semibold text-white">
                     รายการแจ้งซ่อมของคุณ ({tickets.length})
                   </h3>
-                  <button
-                    type="button"
-                    onClick={() => void loadMemberTickets()}
-                    className="text-sm font-medium text-sky-400 hover:text-sky-300 hover:underline underline-offset-4"
-                  >
-                    รีเฟรชข้อมูล
-                  </button>
+                  <span className="text-xs font-medium text-sky-400">
+                    ซิงก์สถานะอัตโนมัติ
+                  </span>
                 </div>
 
                 {loadingTickets ? (
@@ -1291,9 +1266,11 @@ export default function App() {
       )}
 
       {/* Payment Modal */}
-      {paymentTicket && (
+      {paymentTicket && user && fbUser && (
         <PaymentModal
           ticket={paymentTicket}
+          memberId={fbUser.uid}
+          memberName={user.fullName}
           bankAccount={config.bankAccount}
           onClose={() => setPaymentTicket(null)}
           onSuccess={(updatedTicket) => {

@@ -1,16 +1,26 @@
 import {Check, Copy, Upload, X} from 'lucide-react';
 import {type ChangeEvent, type FormEvent, useState} from 'react';
-import {ApiError, apiRequest, broadcastSync, formatThb} from '../lib/api.ts';
+import {formatThb} from '../lib/api.ts';
+import {submitMemberPayment} from '../lib/firestoreStore.ts';
 import type {BankAccountInfo, PaymentMethod, PaymentRecord, RepairTicket} from '../types.ts';
 
 interface PaymentModalProps {
   ticket: RepairTicket;
+  memberId: string;
+  memberName: string;
   bankAccount: BankAccountInfo;
   onClose: () => void;
   onSuccess: (updatedTicket: RepairTicket, payment: PaymentRecord) => void;
 }
 
-export function PaymentModal({ticket, bankAccount, onClose, onSuccess}: PaymentModalProps) {
+export function PaymentModal({
+  ticket,
+  memberId,
+  memberName,
+  bankAccount,
+  onClose,
+  onSuccess,
+}: PaymentModalProps) {
   const [method, setMethod] = useState<PaymentMethod>('bank_transfer');
   const [codAddress, setCodAddress] = useState(ticket.address);
   const [codPhone, setCodPhone] = useState(ticket.memberPhone);
@@ -20,7 +30,7 @@ export function PaymentModal({ticket, bankAccount, onClose, onSuccess}: PaymentM
     return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
   });
   const [transferRef, setTransferRef] = useState('');
-  const [slipDataUrl, setSlipDataUrl] = useState('');
+  const [slipPreview, setSlipPreview] = useState('');
   const [slipFileName, setSlipFileName] = useState('');
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -32,7 +42,7 @@ export function PaymentModal({ticket, bankAccount, onClose, onSuccess}: PaymentM
       setCopiedField(label);
       setTimeout(() => setCopiedField(null), 1800);
     } catch {
-      // Ignore clipboard failure in restricted context
+      // Ignore clipboard failure
     }
   }
 
@@ -40,7 +50,7 @@ export function PaymentModal({ticket, bankAccount, onClose, onSuccess}: PaymentM
     setError('');
     const file = e.target.files?.[0];
     if (!file) {
-      setSlipDataUrl('');
+      setSlipPreview('');
       setSlipFileName('');
       return;
     }
@@ -55,7 +65,7 @@ export function PaymentModal({ticket, bankAccount, onClose, onSuccess}: PaymentM
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
-        setSlipDataUrl(reader.result);
+        setSlipPreview(reader.result);
         setSlipFileName(file.name);
       }
     };
@@ -67,19 +77,20 @@ export function PaymentModal({ticket, bankAccount, onClose, onSuccess}: PaymentM
     setError('');
     setSubmitting(true);
     try {
-      const payload =
-        method === 'cod'
-          ? {repairId: ticket.id, method: 'cod', codAddress, codPhone}
-          : {repairId: ticket.id, method: 'bank_transfer', transferDate, transferRef, slipDataUrl};
-
-      const res = await apiRequest<{payment: PaymentRecord; ticket: RepairTicket}>('/api/member/payments', {
-        method: 'POST',
-        body: payload,
+      const res = await submitMemberPayment({
+        ticket,
+        memberId,
+        memberName,
+        method,
+        transferDate: method === 'bank_transfer' ? transferDate : undefined,
+        transferRef: method === 'bank_transfer' ? transferRef : undefined,
+        hasSlip: Boolean(slipPreview),
+        codAddress: method === 'cod' ? codAddress : undefined,
+        codPhone: method === 'cod' ? codPhone : undefined,
       });
-      broadcastSync('payments');
       onSuccess(res.ticket, res.payment);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'ไม่สามารถบันทึกการชำระเงินได้');
+      setError(err instanceof Error ? 'ไม่สามารถบันทึกการชำระเงินได้ กรุณาลองอีกครั้ง' : 'เกิดข้อผิดพลาด');
     } finally {
       setSubmitting(false);
     }
@@ -148,7 +159,7 @@ export function PaymentModal({ticket, bankAccount, onClose, onSuccess}: PaymentM
               }`}
             >
               <div>โอนผ่านธนาคาร</div>
-              <div className="mt-0.5 text-xs font-normal text-slate-400">โอนเข้าบัญชีและแนบหลักฐาน</div>
+              <div className="mt-0.5 text-xs font-normal text-slate-400">โอนเข้าบัญชีและแจ้งเลขอ้างอิง</div>
             </button>
             <button
               type="button"
@@ -174,9 +185,7 @@ export function PaymentModal({ticket, bankAccount, onClose, onSuccess}: PaymentM
               <div className="rounded-lg border border-slate-800 bg-slate-900 p-4 text-sm">
                 <div className="font-semibold text-white">{bankAccount.bankName}</div>
                 <div className="mt-2 space-y-1.5 text-slate-300">
-                  <div className="flex items-center justify-between gap-2">
-                    <span>ชื่อบัญชี: {bankAccount.accountName}</span>
-                  </div>
+                  <div>ชื่อบัญชี: {bankAccount.accountName}</div>
                   <div className="flex items-center justify-between gap-2">
                     <span>
                       เลขที่บัญชี:{' '}
@@ -226,7 +235,7 @@ export function PaymentModal({ticket, bankAccount, onClose, onSuccess}: PaymentM
                     required
                     value={transferDate}
                     onChange={(e) => setTransferDate(e.target.value)}
-                    className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm text-white focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                    className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm text-white focus:border-blue-500 focus:outline-none"
                   />
                 </div>
                 <div>
@@ -240,18 +249,18 @@ export function PaymentModal({ticket, bankAccount, onClose, onSuccess}: PaymentM
                     value={transferRef}
                     onChange={(e) => setTransferRef(e.target.value)}
                     placeholder="เช่น KBANK-4821"
-                    className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                    className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
                 <label className="block text-sm font-medium text-slate-300">
-                  แนบภาพสลิปการโอนเงิน (PNG, JPG, WEBP สูงสุด 2 MB)
+                  ตรวจสอบสลิปก่อนยืนยัน (ไม่บังคับ)
                 </label>
-                <label className="mt-1.5 flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-slate-700 bg-slate-900 px-4 py-4 text-sm text-slate-300 transition-colors hover:border-blue-500 hover:bg-slate-900/70">
+                <label className="mt-1.5 flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-slate-700 bg-slate-900 px-4 py-4 text-sm text-slate-300 transition-colors hover:border-blue-500">
                   <Upload className="h-4 w-4 text-slate-400" />
-                  <span>{slipFileName || 'เลือกไฟล์รูปภาพสลิป (ไม่บังคับ)'}</span>
+                  <span>{slipFileName || 'เลือกไฟล์รูปภาพสลิปเพื่อแนบสถานะ'}</span>
                   <input
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
@@ -259,10 +268,10 @@ export function PaymentModal({ticket, bankAccount, onClose, onSuccess}: PaymentM
                     className="sr-only"
                   />
                 </label>
-                {slipDataUrl && (
+                {slipPreview && (
                   <div className="mt-3 overflow-hidden rounded-lg border border-slate-800 bg-slate-900 p-2">
                     <img
-                      src={slipDataUrl}
+                      src={slipPreview}
                       alt="ตัวอย่างสลิปการโอนเงิน"
                       className="mx-auto max-h-48 rounded object-contain"
                     />
@@ -282,7 +291,7 @@ export function PaymentModal({ticket, bankAccount, onClose, onSuccess}: PaymentM
                   required
                   value={codPhone}
                   onChange={(e) => setCodPhone(e.target.value)}
-                  className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white focus:border-blue-500 focus:outline-none"
                 />
               </div>
               <div>
@@ -295,11 +304,11 @@ export function PaymentModal({ticket, bankAccount, onClose, onSuccess}: PaymentM
                   rows={3}
                   value={codAddress}
                   onChange={(e) => setCodAddress(e.target.value)}
-                  className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white focus:border-blue-500 focus:outline-none"
                 />
               </div>
               <p className="text-xs text-slate-400">
-                กรุณาเตรียมเงินสดจำนวน {formatThb(ticket.totalAmount)} บาท เพื่อชำระเมื่อเจ้าหน้าที่นำเครื่องส่งคืน
+                กรุณาเตรียมเงินสดจำนวน {formatThb(ticket.totalAmount)} บาท เพื่อชำระเมื่อรับเครื่องคืน
               </p>
             </>
           )}

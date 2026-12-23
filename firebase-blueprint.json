@@ -1,0 +1,541 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator membership document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt"]
+    },
+    "TechnicianRecord": {
+      "title": "TechnicianRecord",
+      "description": "Admin-approved technician registry document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "specialty": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "availability": {
+          "type": "string",
+          "enum": ["available", "busy", "offline"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "fullName", "active", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile containing PII (email, phone, address).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "role": {
+          "type": "string",
+          "enum": ["member", "technician", "admin"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "specialty": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "availability": {
+          "type": "string",
+          "enum": ["available", "busy", "offline"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "username", "email", "fullName", "phone", "address", "role", "active", "createdAt", "updatedAt"]
+    },
+    "RepairTicket": {
+      "title": "RepairTicket",
+      "description": "Customer repair order synced across member, technician, and admin portals.",
+      "type": "object",
+      "properties": {
+        "ticketCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "memberId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "memberEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "memberPhone": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "deliveryMode": {
+          "type": "string",
+          "enum": ["dropoff", "pickup"]
+        },
+        "deviceType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "deviceBrandModel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "selectedServices": {
+          "type": "array",
+          "description": "Bounded list (max 20) of selected repair service maps."
+        },
+        "issueDescription": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "diagnosing", "repairing", "completed", "delivered", "cancelled"]
+        },
+        "statusNote": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "technicianId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "technicianName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "extraCharges": {
+          "type": "array",
+          "description": "Bounded list (max 20) of additional repair charge maps."
+        },
+        "baseTotal": {
+          "type": "number"
+        },
+        "totalAmount": {
+          "type": "number"
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["unpaid", "cod_pending", "verifying", "paid", "rejected"]
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["cod", "bank_transfer"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ticketCode",
+        "memberId",
+        "memberName",
+        "memberEmail",
+        "memberPhone",
+        "address",
+        "deliveryMode",
+        "deviceType",
+        "deviceBrandModel",
+        "selectedServices",
+        "issueDescription",
+        "status",
+        "statusNote",
+        "extraCharges",
+        "baseTotal",
+        "totalAmount",
+        "paymentStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Payment verification record tied to a repair ticket.",
+      "type": "object",
+      "properties": {
+        "repairId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ticketCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "memberId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "method": {
+          "type": "string",
+          "enum": ["cod", "bank_transfer"]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["unpaid", "cod_pending", "verifying", "paid", "rejected"]
+        },
+        "transferDate": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "transferRef": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "codAddress": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "codPhone": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "hasSlip": {
+          "type": "boolean"
+        },
+        "reviewedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "reviewNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "repairId",
+        "ticketCode",
+        "memberId",
+        "memberName",
+        "method",
+        "amount",
+        "status",
+        "hasSlip",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ServiceItem": {
+      "title": "ServiceItem",
+      "description": "Public repair service item and pricing displayed on the catalog.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "enum": ["software", "hardware", "laptop", "maintenance"]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "price": {
+          "type": "number"
+        },
+        "estimatedTime": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "category", "description", "price", "estimatedTime", "active", "updatedAt"]
+    },
+    "PublicConfig": {
+      "title": "PublicConfig",
+      "description": "Public shop information, opening hours, and transfer account settings.",
+      "type": "object",
+      "properties": {
+        "databaseName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "siteName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "contactPhone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "contactEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "shopAddress": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "openingHours": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "bankName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "accountName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "accountNumber": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "promptPayId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "registrationOpen": {
+          "type": "boolean"
+        },
+        "maintenanceMode": {
+          "type": "boolean"
+        },
+        "githubRepoUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "githubPagesUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "databaseName",
+        "siteName",
+        "contactPhone",
+        "contactEmail",
+        "shopAddress",
+        "openingHours",
+        "bankName",
+        "accountName",
+        "accountNumber",
+        "promptPayId",
+        "branch",
+        "registrationOpen",
+        "maintenanceMode",
+        "updatedAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable admin and security audit log entry.",
+      "type": "object",
+      "properties": {
+        "severity": {
+          "type": "string",
+          "enum": ["info", "warning", "critical"]
+        },
+        "actor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["member", "technician", "admin", "system", "anonymous"]
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["severity", "actor", "role", "action", "detail", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted admin UID allowlist managed by admins only."
+    },
+    "/technicians/{userId}": {
+      "schema": { "$ref": "#/entities/TechnicianRecord" },
+      "description": "Approved technician UID registry managed by admins."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles with PII isolation."
+    },
+    "/repairs/{repairId}": {
+      "schema": { "$ref": "#/entities/RepairTicket" },
+      "description": "Repair tickets readable by owner, approved technicians, and admins."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Payment records linked to repair tickets (no large raw blobs)."
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/ServiceItem" },
+      "description": "Public repair service catalog."
+    },
+    "/settings/{configId}": {
+      "schema": { "$ref": "#/entities/PublicConfig" },
+      "description": "Public shop information, bank account, and app policy settings."
+    },
+    "/publicConfig/{configId}": {
+      "schema": { "$ref": "#/entities/PublicConfig" },
+      "description": "Legacy alias for public shop configuration."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable admin audit logs."
+    }
+  }
+}

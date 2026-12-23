@@ -1,7 +1,8 @@
-import {X} from 'lucide-react';
-import {type FormEvent, useState} from 'react';
-import {ApiError, apiRequest, setAuthToken} from '../lib/api.ts';
-import type {AuthResponse, PublicUser} from '../types.ts';
+import {LogIn, X} from 'lucide-react';
+import {useState} from 'react';
+import {useFirebase} from './FirebaseProvider.tsx';
+import {ensureUserProfile} from '../lib/firestoreStore.ts';
+import type {PublicUser} from '../types.ts';
 
 interface AuthModalProps {
   mode: 'login' | 'register';
@@ -18,49 +19,26 @@ export function AuthModal({
   onSwitchMode,
   onSuccess,
 }: AuthModalProps) {
-  const [identifier, setIdentifier] = useState('');
-  const [password, setPassword] = useState('');
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
-  const [address, setAddress] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
+  const {signInGoogle, signingIn} = useFirebase();
   const [error, setError] = useState('');
-  const [submitting, setSubmitting] = useState(false);
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
+  async function handleGoogleContinue() {
     setError('');
-
-    if (mode === 'register') {
-      if (password.length < 6) {
-        setError('กรุณาตั้งรหัสผ่านอย่างน้อย 6 ตัวอักษร');
-        return;
-      }
-      if (password !== confirmPassword) {
-        setError('รหัสผ่านและยืนยันรหัสผ่านไม่ตรงกัน');
-        return;
-      }
+    if (mode === 'register' && !registrationOpen) {
+      setError('ขณะนี้ระบบปิดรับสมัครสมาชิกใหม่ชั่วคราว กรุณาติดต่อศูนย์บริการ');
+      return;
     }
-
-    setSubmitting(true);
     try {
-      const res =
-        mode === 'login'
-          ? await apiRequest<AuthResponse>('/api/auth/login', {
-              method: 'POST',
-              body: {identifier, password, role: 'member'},
-            })
-          : await apiRequest<AuthResponse>('/api/auth/register', {
-              method: 'POST',
-              body: {fullName, email, phone, address, password},
-            });
-      setAuthToken(res.token);
-      onSuccess(res.user);
+      const fbUser = await signInGoogle();
+      if (!fbUser) return;
+      const profile = await ensureUserProfile(fbUser);
+      onSuccess(profile);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'ไม่สามารถดำเนินการได้ กรุณาลองใหม่');
-    } finally {
-      setSubmitting(false);
+      setError(
+        err instanceof Error
+          ? 'ไม่สามารถเข้าสู่ระบบด้วยบัญชี Google ได้ กรุณาลองอีกครั้ง'
+          : 'เกิดข้อผิดพลาดในการเข้าสู่ระบบ',
+      );
     }
   }
 
@@ -79,15 +57,15 @@ export function AuthModal({
             </h2>
             <p className="mt-1 text-sm text-slate-400">
               {mode === 'login'
-                ? 'เข้าสู่ระบบเพื่อแจ้งซ่อม ติดตามสถานะ และชำระค่าบริการ'
-                : 'สร้างบัญชีเพื่อเริ่มแจ้งซ่อมและบันทึกข้อมูลที่อยู่ของคุณ'}
+                ? 'เชื่อมต่อบัญชี Google เพื่อแจ้งซ่อม ติดตามสถานะ และชำระค่าบริการ'
+                : 'สร้างบัญชีสมาชิกได้ทันทีด้วยบัญชี Google ของคุณ'}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="ปิดหน้าต่าง"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-900 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-900 hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
@@ -125,140 +103,31 @@ export function AuthModal({
             ขณะนี้ระบบปิดรับสมัครสมาชิกใหม่ชั่วคราว กรุณาติดต่อศูนย์บริการหรือเข้าสู่ระบบด้วยบัญชีที่มีอยู่
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-            {mode === 'register' && (
-              <>
-                <div>
-                  <label htmlFor="reg-fullname" className="block text-sm font-medium text-slate-300">
-                    ชื่อ-นามสกุล
-                  </label>
-                  <input
-                    id="reg-fullname"
-                    type="text"
-                    required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="เช่น สมหญิง สุขใจ"
-                    className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                  />
-                </div>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="reg-email" className="block text-sm font-medium text-slate-300">
-                      อีเมล
-                    </label>
-                    <input
-                      id="reg-email"
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="name@example.com"
-                      className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="reg-phone" className="block text-sm font-medium text-slate-300">
-                      เบอร์โทรศัพท์
-                    </label>
-                    <input
-                      id="reg-phone"
-                      type="tel"
-                      required
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="08x-xxx-xxxx"
-                      className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label htmlFor="reg-address" className="block text-sm font-medium text-slate-300">
-                    ที่อยู่สำหรับติดต่อ / รับ-ส่งเครื่อง
-                  </label>
-                  <textarea
-                    id="reg-address"
-                    required
-                    rows={2}
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    placeholder="บ้านเลขที่ ถนน แขวง/ตำบล เขต/อำเภอ จังหวัด รหัสไปรษณีย์"
-                    className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                  />
-                </div>
-              </>
-            )}
+          <div className="mt-6 space-y-4">
+            <button
+              type="button"
+              disabled={signingIn}
+              onClick={() => void handleGoogleContinue()}
+              className="flex w-full items-center justify-center gap-2.5 rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <LogIn className="h-4 w-4" />
+              {signingIn
+                ? 'กำลังเชื่อมต่อ...'
+                : mode === 'login'
+                  ? 'เข้าสู่ระบบด้วย Google'
+                  : 'สมัครสมาชิกด้วย Google'}
+            </button>
 
-            {mode === 'login' && (
-              <div>
-                <label htmlFor="login-id" className="block text-sm font-medium text-slate-300">
-                  อีเมล หรือ ชื่อผู้ใช้
-                </label>
-                <input
-                  id="login-id"
-                  type="text"
-                  required
-                  autoComplete="username"
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="name@example.com"
-                  className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                />
-              </div>
-            )}
-
-            <div>
-              <label htmlFor="auth-password" className="block text-sm font-medium text-slate-300">
-                รหัสผ่าน
-              </label>
-              <input
-                id="auth-password"
-                type="password"
-                required
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={mode === 'register' ? 'อย่างน้อย 6 ตัวอักษร' : 'กรอกรหัสผ่านของคุณ'}
-                className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-              />
-            </div>
-
-            {mode === 'register' && (
-              <div>
-                <label htmlFor="reg-confirm" className="block text-sm font-medium text-slate-300">
-                  ยืนยันรหัสผ่าน
-                </label>
-                <input
-                  id="reg-confirm"
-                  type="password"
-                  required
-                  autoComplete="new-password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="กรอกรหัสผ่านอีกครั้ง"
-                  className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                />
-              </div>
-            )}
+            <p className="text-center text-xs leading-relaxed text-slate-400">
+              ข้อมูลโปรไฟล์และรายการแจ้งซ่อมจะถูกบันทึกอย่างปลอดภัยบนคลาวด์ คุณสามารถเพิ่มเบอร์โทรศัพท์และที่อยู่ได้ทันทีหลังเข้าสู่ระบบ
+            </p>
 
             {error && (
               <p role="alert" className="rounded-lg border border-rose-800 bg-rose-950/60 px-3.5 py-2.5 text-sm text-rose-300">
                 {error}
               </p>
             )}
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
-            >
-              {submitting
-                ? 'กำลังดำเนินการ...'
-                : mode === 'login'
-                  ? 'เข้าสู่ระบบ'
-                  : 'สร้างบัญชีสมาชิก'}
-            </button>
-          </form>
+          </div>
         )}
       </div>
     </div>

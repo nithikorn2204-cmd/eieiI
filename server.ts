@@ -1736,11 +1736,34 @@ async function startServer(): Promise<void> {
       ...rest,
       hasSlip: Boolean(slipDataUrl),
     }));
+    let appletProjectId = '';
+    let appletDatabaseId = '';
+    try {
+      const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+      if (fs.existsSync(cfgPath)) {
+        const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as {
+          projectId?: string;
+          firestoreDatabaseId?: string;
+        };
+        appletProjectId = raw.projectId ?? '';
+        appletDatabaseId = raw.firestoreDatabaseId ?? '';
+      }
+    } catch {
+      // Ignore unreadable config file and fall back to env vars
+    }
+    const resolvedProjectId =
+      (appletProjectId && appletProjectId !== 'remixed-project-id' ? appletProjectId : '') ||
+      process.env.VITE_FIREBASE_PROJECT_ID ||
+      '';
+    const resolvedDbId =
+      (appletDatabaseId && appletDatabaseId !== 'remixed-firestore-database-id' ? appletDatabaseId : '') ||
+      process.env.VITE_FIREBASE_DATABASE_ID ||
+      'eieil';
     res.json({
-      databaseName: db.databaseName,
-      engine: 'Firestore-compatible JSON Store (eiei)',
-      firebaseConfigured: Boolean(process.env.VITE_FIREBASE_API_KEY && process.env.VITE_FIREBASE_PROJECT_ID),
-      firebaseDatabaseId: process.env.VITE_FIREBASE_DATABASE_ID || 'eiei',
+      databaseName: resolvedDbId,
+      engine: `Firebase Firestore (${resolvedDbId}) + Express Sync Store`,
+      firebaseConfigured: Boolean(resolvedProjectId && resolvedDbId),
+      firebaseDatabaseId: resolvedDbId,
       collections: [
         {name: 'users', count: db.users.length, records: db.users.map(toPublicUser)},
         {name: 'repairs', count: db.repairs.length, records: db.repairs},
